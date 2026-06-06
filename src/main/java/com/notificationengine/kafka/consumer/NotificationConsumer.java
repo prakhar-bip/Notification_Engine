@@ -6,6 +6,8 @@ import com.notificationengine.model.enums.NotificationStatus;
 import com.notificationengine.retry.RetryService;
 import com.notificationengine.service.DeliveryStatusService;
 import com.notificationengine.service.IdempotencyService;
+import com.notificationengine.service.RateLimiterService;
+import com.notificationengine.service.SuppressionService;
 import com.notificationengine.service.channel.ChannelDispatcher;
 import com.notificationengine.service.channel.ChannelRouter;
 import io.micrometer.core.instrument.Counter;
@@ -26,11 +28,13 @@ import org.springframework.stereotype.Component;
  *
  * Processing pipeline per message:
  *  1. Idempotency check (Redis) → skip if duplicate
- *  2. Transition status: QUEUED → DISPATCHED
- *  3. Route to channel dispatcher (Email/SMS/Push)
- *  4. On success: transition DISPATCHED → DELIVERED
- *  5. On failure: exponential backoff retry or DLQ
- *  6. Manual ACK to Kafka
+ *  2. Suppression check (Redis + DB) -> skip if opted out
+ *  3. Rate Limit check (Redis ZSET Sliding Window) -> skip if rate limit exceeded
+ *  4. Transition status: QUEUED → DISPATCHED
+ *  5. Route to channel dispatcher (Email/SMS/Push)
+ *  6. On success: transition DISPATCHED → DELIVERED
+ *  7. On failure: exponential backoff retry or DLQ
+ *  8. Manual ACK to Kafka
  */
 @Component
 @Slf4j
@@ -40,8 +44,12 @@ public class NotificationConsumer {
     private final DeliveryStatusService deliveryStatusService;
     private final ChannelRouter channelRouter;
     private final RetryService retryService;
+    private final SuppressionService suppressionService;
+    private final RateLimiterService rateLimiterService;
     private final Counter processedCounter;
     private final Counter skippedCounter;
+    private final Counter suppressedCounter;
+    private final Counter rateLimitedCounter;
     private final Timer processingTimer;
 
     public NotificationConsumer(
@@ -49,13 +57,19 @@ public class NotificationConsumer {
             DeliveryStatusService deliveryStatusService,
             ChannelRouter channelRouter,
             RetryService retryService,
+            SuppressionService suppressionService,
+            RateLimiterService rateLimiterService,
             MeterRegistry meterRegistry) {
         this.idempotencyService = idempotencyService;
         this.deliveryStatusService = deliveryStatusService;
         this.channelRouter = channelRouter;
         this.retryService = retryService;
+        this.suppressionService = suppressionService;
+        this.rateLimiterService = rateLimiterService;
         this.processedCounter = Counter.builder("notification.consumer.processed").register(meterRegistry);
         this.skippedCounter = Counter.builder("notification.consumer.skipped").register(meterRegistry);
+        this.suppressedCounter = Counter.builder("notification.consumer.suppressed").register(meterRegistry);
+        this.rateLimitedCounter = Counter.builder("notification.consumer.ratelimited").register(meterRegistry);
         this.processingTimer = Timer.builder("notification.consumer.processing.time").register(meterRegistry);
     }
 
@@ -115,6 +129,34 @@ public class NotificationConsumer {
             if (!idempotencyService.tryAcquire(event.getIdempotencyKey())) {
                 log.info("Duplicate notification skipped: {}", event.getIdempotencyKey());
                 skippedCounter.increment();
+                ack.acknowledge();
+                return;
+            }
+
+            // Step 1.5: Suppression check (Opt-out List)
+            if (suppressionService.isSuppressed(event.getUserId(), event.getChannel())) {
+                log.info("Suppression hit: User {} has opted out of channel {}", event.getUserId(), event.getChannel());
+                deliveryStatusService.transition(
+                        event.getNotificationId(),
+                        NotificationStatus.SUPPRESSED,
+                        "Delivery suppressed: User opted out of channel " + event.getChannel()
+                );
+                idempotencyService.markCompleted(event.getIdempotencyKey(), event.getNotificationId());
+                suppressedCounter.increment();
+                ack.acknowledge();
+                return;
+            }
+
+            // Step 1.8: Rate Limit check
+            if (!rateLimiterService.isAllowed(event.getUserId(), event.getChannel())) {
+                log.info("Rate limit hit: User {} has exceeded limit for channel {}", event.getUserId(), event.getChannel());
+                deliveryStatusService.transition(
+                        event.getNotificationId(),
+                        NotificationStatus.RATE_LIMITED,
+                        "Delivery rate limited: Exceeded channel limit"
+                );
+                idempotencyService.markCompleted(event.getIdempotencyKey(), event.getNotificationId());
+                rateLimitedCounter.increment();
                 ack.acknowledge();
                 return;
             }

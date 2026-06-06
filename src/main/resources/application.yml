@@ -83,6 +83,20 @@ notification:
 
   idempotency:
     ttl-hours: 24
+    processing-ttl-minutes: 5
+
+  rate-limit:
+    enabled: true
+    channels:
+      email:
+        limit: 5
+        window-seconds: 60
+      sms:
+        limit: 2
+        window-seconds: 60
+      push:
+        limit: 10
+        window-seconds: 60
 
   channels:
     email:

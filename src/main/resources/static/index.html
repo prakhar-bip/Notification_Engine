@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Notification Engine - Admin Dashboard</title>
+    <!-- Modern Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Style Sheet -->
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- ─── Sidebar Navigation ──────────────────────────────── -->
+        <aside class="sidebar">
+            <div class="logo-area">
+                <i class="fa-solid fa-bolt logo-icon"></i>
+                <span class="logo-text">NE-Engine</span>
+            </div>
+            <nav class="nav-menu">
+                <button class="nav-item active" id="btn-tab-overview" onclick="switchTab('overview')">
+                    <i class="fa-solid fa-chart-line"></i> Overview
+                </button>
+                <button class="nav-item" id="btn-tab-suppressions" onclick="switchTab('suppressions')">
+                    <i class="fa-solid fa-user-slash"></i> Opt-Out List
+                </button>
+                <button class="nav-item" id="btn-tab-audit" onclick="switchTab('audit')">
+                    <i class="fa-solid fa-route"></i> Audit Viewer
+                </button>
+                <button class="nav-item" id="btn-tab-sandbox" onclick="switchTab('sandbox')">
+                    <i class="fa-solid fa-paper-plane"></i> Sandbox Test
+                </button>
+            </nav>
+            <div class="sidebar-footer">
+                <span class="status-indicator online"></span>
+                <span>System Status: Active</span>
+            </div>
+        </aside>
+
+        <!-- ─── Main Content Window ─────────────────────────────── -->
+        <main class="main-content">
+            <header class="top-header">
+                <h1 id="page-title">Dashboard Overview</h1>
+                <div class="header-actions">
+                    <button class="btn btn-secondary" id="btn-refresh-stats" onclick="loadStats()">
+                        <i class="fa-solid fa-arrows-rotate"></i> Refresh
+                    </button>
+                </div>
+            </header>
+
+            <!-- ─── Tab 1: Overview ─────────────────────────────────── -->
+            <section id="tab-overview" class="tab-pane active">
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <div class="stat-icon"><i class="fa-solid fa-envelope-open-text"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Total Volume (24h)</span>
+                            <h2 class="stat-value" id="stat-total-24h">0</h2>
+                        </div>
+                    </div>
+                    <div class="stat-card success">
+                        <div class="stat-icon"><i class="fa-solid fa-circle-check"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Delivered Notifs</span>
+                            <h2 class="stat-value" id="stat-delivered">0</h2>
+                        </div>
+                    </div>
+                    <div class="stat-card warning">
+                        <div class="stat-icon"><i class="fa-solid fa-ban"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Suppressed Messages</span>
+                            <h2 class="stat-value" id="stat-suppressed">0</h2>
+                        </div>
+                    </div>
+                    <div class="stat-card danger">
+                        <div class="stat-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">Failed Deliveries</span>
+                            <h2 class="stat-value" id="stat-failed">0</h2>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid">
+                    <!-- Status Table Card -->
+                    <div class="dashboard-card status-distribution">
+                        <h3>Delivery States</h3>
+                        <div class="distribution-list" id="distribution-status-list">
+                            <div class="loading-spinner">Loading stats...</div>
+                        </div>
+                    </div>
+
+                    <!-- Channel Metrics Card -->
+                    <div class="dashboard-card channel-metrics">
+                        <h3>Channel Performance</h3>
+                        <div class="channel-breakdown-list" id="channel-breakdown-list">
+                            <div class="loading-spinner">Loading stats...</div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ─── Tab 2: Suppressions (Opt-out Manager) ───────────── -->
+            <section id="tab-suppressions" class="tab-pane">
+                <div class="manager-layout">
+                    <!-- Add Opt-Out Form -->
+                    <div class="manager-card card-form">
+                        <h3>Suppress User Channel</h3>
+                        <p class="card-desc">Opt-out a user from receiving messages on a specific channel.</p>
+                        <form id="form-add-suppression" onsubmit="addSuppression(event)">
+                            <div class="form-group">
+                                <label for="sup-user-id">User ID</label>
+                                <input type="text" id="sup-user-id" placeholder="e.g. user-123" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="sup-channel">Channel</label>
+                                <select id="sup-channel" required>
+                                    <option value="EMAIL">Email</option>
+                                    <option value="SMS">SMS</option>
+                                    <option value="PUSH">Push Notification</option>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-block" id="btn-submit-suppression">
+                                <i class="fa-solid fa-user-slash"></i> Suppress Channel
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Suppressions List Table -->
+                    <div class="manager-card card-list">
+                        <h3>Active Suppressions (Opt-Outs)</h3>
+                        <div class="table-container">
+                            <table class="data-table" id="table-suppressions">
+                                <thead>
+                                    <tr>
+                                        <th>User ID</th>
+                                        <th>Channel</th>
+                                        <th>Created At</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="suppressions-tbody">
+                                    <tr>
+                                        <td colspan="4" class="text-center">Loading opt-outs...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ─── Tab 3: Audit Trail Viewer ────────────────────────── -->
+            <section id="tab-audit" class="tab-pane">
+                <div class="audit-layout">
+                    <div class="audit-card search-card">
+                        <h3>Trace Notification Lifecycle</h3>
+                        <p class="card-desc">Enter a notification ID to fetch its structural metadata and visual state machine transitions.</p>
+                        <div class="search-bar-row">
+                            <input type="number" id="audit-search-input" placeholder="Enter Notification ID (e.g. 1)" required>
+                            <button class="btn btn-primary" id="btn-search-audit" onclick="searchAuditTrail()">
+                                <i class="fa-solid fa-magnifying-glass"></i> Trace
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="audit-card result-card" id="audit-result-card" style="display: none;">
+                        <div class="audit-result-grid">
+                            <!-- Metadata details -->
+                            <div class="meta-details">
+                                <h4>Notification Details</h4>
+                                <div class="meta-row"><strong>Status:</strong> <span class="badge" id="audit-badge-status">QUEUED</span></div>
+                                <div class="meta-row"><strong>Idempotency Key:</strong> <span id="audit-idemp-key">N/A</span></div>
+                                <div class="meta-row"><strong>User ID:</strong> <span id="audit-user-id">N/A</span></div>
+                                <div class="meta-row"><strong>Channel:</strong> <span id="audit-channel">N/A</span></div>
+                                <div class="meta-row"><strong>Recipient:</strong> <span id="audit-recipient">N/A</span></div>
+                                <div class="meta-row"><strong>Retries:</strong> <span id="audit-retries">0 / 5</span></div>
+                                <div class="meta-row"><strong>Last Error:</strong> <span class="text-danger" id="audit-error">None</span></div>
+                            </div>
+                            <!-- Lifecycle timeline -->
+                            <div class="timeline-container">
+                                <h4>Lifecycle Timeline</h4>
+                                <div class="timeline" id="audit-timeline">
+                                    <!-- Dynamic Timeline elements -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ─── Tab 4: Sandbox Tester ───────────────────────────── -->
+            <section id="tab-sandbox" class="tab-pane">
+                <div class="sandbox-layout">
+                    <div class="sandbox-card">
+                        <h3>Ingest Test Notification</h3>
+                        <p class="card-desc">Simulate a request call to `/api/v1/notifications` to trigger templates or custom bodies.</p>
+                        
+                        <form id="form-send-notification" onsubmit="sendTestNotification(event)">
+                            <div class="sandbox-grid">
+                                <div class="col">
+                                    <div class="form-group">
+                                        <label for="snd-idemp-key">Idempotency Key (Must be unique)</label>
+                                        <div class="input-with-action">
+                                            <input type="text" id="snd-idemp-key" required>
+                                            <button type="button" class="btn btn-secondary" onclick="generateRandomKey()">Gen Key</button>
+                                        </div>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="snd-user-id">User ID</label>
+                                        <input type="text" id="snd-user-id" placeholder="e.g. user-99" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="snd-recipient">Recipient (Email / Phone / Token)</label>
+                                        <input type="text" id="snd-recipient" placeholder="rahul@example.com or +9198765..." required>
+                                    </div>
+                                </div>
+
+                                <div class="col">
+                                    <div class="form-group">
+                                        <label for="snd-channel">Channel</label>
+                                        <select id="snd-channel" required onchange="handleSandboxChannelChange()">
+                                            <option value="EMAIL">EMAIL</option>
+                                            <option value="SMS">SMS</option>
+                                            <option value="PUSH">PUSH</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="snd-priority">Priority</label>
+                                        <select id="snd-priority" required>
+                                            <option value="HIGH">HIGH (Urgent)</option>
+                                            <option value="LOW" selected>LOW (Bulk)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="snd-template-code">Template (Optional)</label>
+                                        <select id="snd-template-code" onchange="handleSandboxTemplateChange()">
+                                            <option value="">-- Raw Custom Message (No Template) --</option>
+                                            <option value="WELCOME_EMAIL">WELCOME_EMAIL (Email)</option>
+                                            <option value="OTP_SMS">OTP_SMS (SMS)</option>
+                                            <option value="ORDER_CONFIRMATION_EMAIL">ORDER_CONFIRMATION_EMAIL (Email)</option>
+                                            <option value="PAYMENT_SUCCESS_PUSH">PAYMENT_SUCCESS_PUSH (Push)</option>
+                                            <option value="PASSWORD_RESET_EMAIL">PASSWORD_RESET_EMAIL (Email)</option>
+                                            <option value="LOW_BALANCE_SMS">LOW_BALANCE_SMS (SMS)</option>
+                                            <option value="PROMO_PUSH">PROMO_PUSH (Push)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Custom body inputs (active if template is none) -->
+                            <div id="section-raw-message">
+                                <div class="form-group">
+                                    <label for="snd-subject">Subject (Optional - Email only)</label>
+                                    <input type="text" id="snd-subject" placeholder="Enter email subject line">
+                                </div>
+                                <div class="form-group">
+                                    <label for="snd-body">Message Body</label>
+                                    <textarea id="snd-body" rows="4" placeholder="Type notification text..."></textarea>
+                                </div>
+                            </div>
+
+                            <!-- Template params (active if template is chosen) -->
+                            <div id="section-template-params" style="display: none;">
+                                <div class="form-group">
+                                    <label for="snd-template-params">Template Parameters (JSON format)</label>
+                                    <textarea id="snd-template-params" rows="4">{}</textarea>
+                                    <span class="help-block">Provide a valid JSON mapping placeholders (e.g. <code>{"userName": "John", "otpCode": "123"}</code>).</span>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary btn-lg" id="btn-submit-sandbox">
+                                <i class="fa-solid fa-paper-plane"></i> Ingest Notification
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Sandbox Result Overlay -->
+                    <div class="sandbox-card result-success-card" id="sandbox-result-card" style="display: none;">
+                        <h4 class="text-success"><i class="fa-solid fa-circle-check"></i> Request Accepted Successfully!</h4>
+                        <div class="result-box">
+                            <pre id="sandbox-result-json"></pre>
+                        </div>
+                        <p class="help-block">The message has been queued. You can copy the <strong>id</strong> above and search for it in the <strong>Audit Viewer</strong> to trace its delivery state!</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Script file -->
+    <script src="/js/app.js"></script>
+</body>
+</html>

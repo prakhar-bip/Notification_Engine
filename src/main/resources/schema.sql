@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
-    INDEX idx_idempotency_key (idempotency_key),
     INDEX idx_user_id (user_id),
     INDEX idx_status (status),
     INDEX idx_channel_status (channel, status),
@@ -67,6 +66,17 @@ CREATE TABLE IF NOT EXISTS delivery_audit_log (
     CONSTRAINT fk_audit_notification
         FOREIGN KEY (notification_id) REFERENCES notifications(id)
         ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ─── Suppressions (Opt-out List) ─────────────────────────────
+CREATE TABLE IF NOT EXISTS suppressions (
+    id                  BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id             VARCHAR(100) NOT NULL,
+    channel             VARCHAR(20)  NOT NULL COMMENT 'EMAIL, SMS, PUSH',
+    created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE KEY uq_user_channel (user_id, channel),
+    INDEX idx_user_id (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ─── Seed Templates ─────────────────────────────────────────

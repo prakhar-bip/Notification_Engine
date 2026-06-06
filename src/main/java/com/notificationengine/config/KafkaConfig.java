@@ -76,6 +76,14 @@ public class KafkaConfig {
 
     // ─── High-priority consumer: 6 concurrent threads ──────
 
+    /**
+     * SDE DESIGN CHOICE (High Concurrency Consumer Factory):
+     * - Configured with a higher concurrency level (6 threads) to process urgent notification requests (like OTPs) quickly.
+     * - Concurrency matches the 6 partitions of the high-priority Kafka topic, allowing full parallel processing (1 thread per partition).
+     * - Uses MANUAL_IMMEDIATE acknowledgment so we only commit offsets after processing is successfully complete.
+     * - Employs a custom error handler with 0 retries at the Kafka level; this is because we manage retries
+     *   manually in our service layer with custom business rules (exponential backoff / DB tracking / DLQ).
+     */
     @Bean("highPriorityContainerFactory")
     public ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> highPriorityContainerFactory() {
         ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> factory =
@@ -83,13 +91,17 @@ public class KafkaConfig {
         factory.setConsumerFactory(consumerFactory("ne-high-priority-group"));
         factory.setConcurrency(highPriorityConcurrency);
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.MANUAL_IMMEDIATE);
-        // No auto-retry at Kafka level — we handle retry in our service layer
         factory.setCommonErrorHandler(new DefaultErrorHandler(new FixedBackOff(0L, 0L)));
         return factory;
     }
 
     // ─── Low-priority consumer: 3 concurrent threads ────────
 
+    /**
+     * SDE DESIGN CHOICE (Low Concurrency Consumer Factory):
+     * - Configured with a lower concurrency level (3 threads) matching the 3 partitions of the low-priority topic.
+     * - Saves resource costs by allocating fewer active threads to marketing/promotional notification pipelines.
+     */
     @Bean("lowPriorityContainerFactory")
     public ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> lowPriorityContainerFactory() {
         ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> factory =
@@ -103,6 +115,11 @@ public class KafkaConfig {
 
     // ─── DLQ consumer: single thread ────────────────────────
 
+    /**
+     * SDE DESIGN CHOICE (Dead Letter Queue Consumer Factory):
+     * - A single concurrency thread is used because messages in DLQ are only read occasionally,
+     *   logged, and held for manual inspection/reprocessing. High throughput is not needed.
+     */
     @Bean("dlqContainerFactory")
     public ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> dlqContainerFactory() {
         ConcurrentKafkaListenerContainerFactory<String, NotificationEvent> factory =
