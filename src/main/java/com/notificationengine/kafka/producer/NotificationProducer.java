@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Component;
@@ -14,13 +15,10 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Publishes notification events to priority-tiered Kafka topics.
- *
- * HIGH priority → notifications.high-priority (6 partitions, 6 consumers)
- * LOW priority  → notifications.low-priority  (3 partitions, 3 consumers)
- *
  * Partition key = userId (ensures ordered delivery per user).
  */
 @Component
+@ConditionalOnProperty(name = "notification.queue.mode", havingValue = "kafka", matchIfMissing = true)
 @Slf4j
 public class NotificationProducer {
 
@@ -47,7 +45,7 @@ public class NotificationProducer {
      */
     public CompletableFuture<SendResult<String, NotificationEvent>> publish(NotificationEvent event) {
         String topic = event.getPriority() == Priority.HIGH ? highPriorityTopic : lowPriorityTopic;
-        String partitionKey = event.getUserId(); // Ordered delivery per user
+        String partitionKey = event.getUserId();
 
         log.info("Publishing notification {} to topic '{}' | channel={} | recipient={}",
                 event.getNotificationId(), topic, event.getChannel(), event.getRecipient());

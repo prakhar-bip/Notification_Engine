@@ -1,54 +1,64 @@
 package com.notificationengine.service;
 
 import com.notificationengine.model.enums.NotificationChannel;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Redis-backed Sliding Window Rate Limiter.
+ * Redis-backed Sliding Window Rate Limiter with in-memory sliding window fallback.
  *
- * SDE DESIGN CHOICE (Sliding Window Algorithm):
- * - To prevent spamming users with too many notifications on specific channels (like SMS),
- *   we implement a sliding window rate limiter using Redis Sorted Sets (ZSETs).
- * - Unlike a fixed window rate limiter (which can suffer from traffic bursts at window boundaries),
- *   the sliding window tracks the exact timestamp of every request.
- * - Key: rate:{userId}:{channel}
- * - Value & Score: Epoch timestamp in milliseconds.
+ * Uses Redis Sorted Sets (ZSET) with unique member tokens and epoch millisecond scores
+ * so even sub-millisecond concurrent bursts are counted accurately.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class RateLimiterService {
 
     private static final String KEY_PREFIX = "rate:";
 
-    private final StringRedisTemplate redisTemplate;
+    private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+    private final boolean redisEnabled;
+    private final boolean enabled;
 
-    @Value("${notification.rate-limit.enabled:true}")
-    private boolean enabled;
+    private final int emailLimit;
+    private final int emailWindowSeconds;
+    private final int smsLimit;
+    private final int smsWindowSeconds;
+    private final int pushLimit;
+    private final int pushWindowSeconds;
 
-    // Email limits
-    @Value("${notification.rate-limit.channels.email.limit:5}")
-    private int emailLimit;
-    @Value("${notification.rate-limit.channels.email.window-seconds:60}")
-    private int emailWindowSeconds;
+    private final Map<String, Deque<Long>> localWindows = new ConcurrentHashMap<>();
 
-    // SMS limits
-    @Value("${notification.rate-limit.channels.sms.limit:2}")
-    private int smsLimit;
-    @Value("${notification.rate-limit.channels.sms.window-seconds:60}")
-    private int smsWindowSeconds;
-
-    // Push limits
-    @Value("${notification.rate-limit.channels.push.limit:10}")
-    private int pushLimit;
-    @Value("${notification.rate-limit.channels.push.window-seconds:60}")
-    private int pushWindowSeconds;
+    public RateLimiterService(
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            @Value("${notification.redis.enabled:true}") boolean redisEnabled,
+            @Value("${notification.rate-limit.enabled:true}") boolean enabled,
+            @Value("${notification.rate-limit.channels.email.limit:5}") int emailLimit,
+            @Value("${notification.rate-limit.channels.email.window-seconds:60}") int emailWindowSeconds,
+            @Value("${notification.rate-limit.channels.sms.limit:2}") int smsLimit,
+            @Value("${notification.rate-limit.channels.sms.window-seconds:60}") int smsWindowSeconds,
+            @Value("${notification.rate-limit.channels.push.limit:10}") int pushLimit,
+            @Value("${notification.rate-limit.channels.push.window-seconds:60}") int pushWindowSeconds) {
+        this.redisTemplateProvider = redisTemplateProvider;
+        this.redisEnabled = redisEnabled;
+        this.enabled = enabled;
+        this.emailLimit = emailLimit;
+        this.emailWindowSeconds = emailWindowSeconds;
+        this.smsLimit = smsLimit;
+        this.smsWindowSeconds = smsWindowSeconds;
+        this.pushLimit = pushLimit;
+        this.pushWindowSeconds = pushWindowSeconds;
+    }
 
     /**
      * Check if a user is allowed to receive a notification on a specific channel.
@@ -66,32 +76,54 @@ public class RateLimiterService {
         long now = System.currentTimeMillis();
         long windowStart = now - (windowSeconds * 1000L);
 
-        try {
-            // Step 1: Remove timestamps older than the sliding window boundary
-            redisTemplate.opsForZSet().removeRangeByScore(key, 0, windowStart);
+        StringRedisTemplate redis = redisEnabled ? redisTemplateProvider.getIfAvailable() : null;
+        if (redis != null) {
+            try {
+                // Step 1: Evict expired timestamps outside the sliding window
+                redis.opsForZSet().removeRangeByScore(key, 0, windowStart);
 
-            // Step 2: Get count of requests within the window
-            Long currentRequests = redisTemplate.opsForZSet().zCard(key);
+                // Step 2: Count requests within the active window
+                Long currentRequests = redis.opsForZSet().zCard(key);
 
-            if (currentRequests != null && currentRequests >= limit) {
-                log.warn("Rate limit exceeded for user: {}, channel: {} | limit: {} per {}s",
+                if (currentRequests != null && currentRequests >= limit) {
+                    log.warn("Rate limit exceeded (Redis) for user: {}, channel: {} | limit: {} per {}s",
+                            userId, channel, limit, windowSeconds);
+                    return false;
+                }
+
+                // Step 3: Record unique event member scored by epoch ms
+                String member = now + ":" + UUID.randomUUID();
+                redis.opsForZSet().add(key, member, now);
+                redis.expire(key, Duration.ofSeconds(windowSeconds));
+
+                log.debug("Rate limit checked (Redis) for user: {} | channel: {} | count: {}/{}",
+                        userId, channel, (currentRequests != null ? currentRequests + 1 : 1), limit);
+                return true;
+
+            } catch (Exception e) {
+                // Fail open on transient Redis failure so urgent notifications (e.g. OTPs) aren't lost
+                log.error("Redis rate limiter failed, failing open for user: {}, channel: {}",
+                        userId, channel, e);
+                return true;
+            }
+        }
+
+        return isAllowedLocal(key, userId, channel, limit, windowSeconds, now, windowStart);
+    }
+
+    private boolean isAllowedLocal(String key, String userId, NotificationChannel channel,
+                                   int limit, int windowSeconds, long now, long windowStart) {
+        Deque<Long> timestamps = localWindows.computeIfAbsent(key, k -> new ArrayDeque<>());
+        synchronized (timestamps) {
+            while (!timestamps.isEmpty() && timestamps.peekFirst() <= windowStart) {
+                timestamps.pollFirst();
+            }
+            if (timestamps.size() >= limit) {
+                log.warn("Rate limit exceeded (in-memory) for user: {}, channel: {} | limit: {} per {}s",
                         userId, channel, limit, windowSeconds);
                 return false;
             }
-
-            // Step 3: Record current request timestamp
-            redisTemplate.opsForZSet().add(key, String.valueOf(now), now);
-
-            // Step 4: Keep the key alive only for the duration of the window
-            redisTemplate.expire(key, Duration.ofSeconds(windowSeconds));
-
-            log.debug("Rate limit checked for user: {} | channel: {} | count: {}/{}",
-                    userId, channel, (currentRequests != null ? currentRequests + 1 : 1), limit);
-            return true;
-
-        } catch (Exception e) {
-            // Fail open in case of Redis issues so notifications are not dropped due to infrastructure failures
-            log.error("Redis rate limiter failed, failing open for user: {}, channel: {}", userId, channel, e);
+            timestamps.addLast(now);
             return true;
         }
     }
@@ -99,16 +131,16 @@ public class RateLimiterService {
     private int getLimit(NotificationChannel channel) {
         return switch (channel) {
             case EMAIL -> emailLimit;
-            case SMS   -> smsLimit;
-            case PUSH  -> pushLimit;
+            case SMS -> smsLimit;
+            case PUSH -> pushLimit;
         };
     }
 
     private int getWindowSeconds(NotificationChannel channel) {
         return switch (channel) {
             case EMAIL -> emailWindowSeconds;
-            case SMS   -> smsWindowSeconds;
-            case PUSH  -> pushWindowSeconds;
+            case SMS -> smsWindowSeconds;
+            case PUSH -> pushWindowSeconds;
         };
     }
 }

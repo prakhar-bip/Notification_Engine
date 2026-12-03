@@ -22,7 +22,7 @@ public enum NotificationStatus {
 
     private static final Map<NotificationStatus, Set<NotificationStatus>> VALID_TRANSITIONS = Map.of(
             QUEUED,      Set.of(DISPATCHED, FAILED, SUPPRESSED, RATE_LIMITED),
-            DISPATCHED,  Set.of(DELIVERED, FAILED, SUPPRESSED, RATE_LIMITED),
+            DISPATCHED,  Set.of(DELIVERED, FAILED, QUEUED, SUPPRESSED, RATE_LIMITED),
             DELIVERED,   Set.of(),           // terminal
             FAILED,      Set.of(QUEUED),     // allow re-queue from DLQ
             SUPPRESSED,  Set.of(),           // terminal

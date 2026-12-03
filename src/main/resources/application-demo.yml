@@ -1,0 +1,41 @@
+# ================================================================
+# Standalone Free-Tier Demo Profile (Single-Container Render)
+# Zero external services required. Uses embedded H2 (MySQL mode),
+# priority-tiered worker pools, and in-memory idempotency/rate-limiter.
+# Activate with: SPRING_PROFILES_ACTIVE=demo
+# ================================================================
+
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+  datasource:
+    url: jdbc:h2:mem:notification_engine;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+notification:
+  queue:
+    mode: in-memory
+  redis:
+    enabled: false
+  retry:
+    max-attempts: 3
+    poll-interval-ms: 2000
+  demo:
+    seed-on-empty: ${DEMO_SEED_ON_EMPTY:true}
+
+logging:
+  level:
+    com.notificationengine: INFO

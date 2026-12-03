@@ -1,10 +1,16 @@
 package com.notificationengine;
 
+import com.notificationengine.config.RedisConfig;
+import com.notificationengine.model.dto.NotificationResponse;
+import com.notificationengine.model.enums.NotificationChannel;
 import com.notificationengine.model.enums.NotificationStatus;
-import com.notificationengine.retry.RetryService;
+import com.notificationengine.model.enums.Priority;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+
+import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -66,6 +72,51 @@ class NotificationEngineUnitTests {
         @DisplayName("FAILED cannot transition to DISPATCHED directly")
         void failedCannotGoToDispatched() {
             assertFalse(NotificationStatus.FAILED.canTransitionTo(NotificationStatus.DISPATCHED));
+        }
+
+        @Test
+        @DisplayName("DISPATCHED can transition back to QUEUED for exponential backoff retry")
+        void dispatchedCanRetryToQueued() {
+            assertTrue(NotificationStatus.DISPATCHED.canTransitionTo(NotificationStatus.QUEUED));
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Redis Serialization Tests
+    // ═══════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("Redis Serializer LocalDateTime Support")
+    class RedisSerializationTests {
+
+        @Test
+        @DisplayName("NotificationResponse with LocalDateTime round-trips cleanly")
+        void roundTripNotificationResponse() {
+            GenericJackson2JsonRedisSerializer serializer = RedisConfig.createRedisJsonSerializer();
+            LocalDateTime now = LocalDateTime.now().withNano(0);
+            NotificationResponse original = NotificationResponse.builder()
+                    .id(42L)
+                    .idempotencyKey("redis-test-1")
+                    .userId("user-42")
+                    .channel(NotificationChannel.EMAIL)
+                    .priority(Priority.HIGH)
+                    .status(NotificationStatus.DELIVERED)
+                    .recipient("test@example.com")
+                    .retryCount(0)
+                    .maxRetries(5)
+                    .dispatchedAt(now)
+                    .deliveredAt(now)
+                    .createdAt(now)
+                    .build();
+
+            byte[] serialized = serializer.serialize(original);
+            assertNotNull(serialized);
+            Object deserialized = serializer.deserialize(serialized);
+            assertInstanceOf(NotificationResponse.class, deserialized);
+            NotificationResponse restored = (NotificationResponse) deserialized;
+            assertEquals(42L, restored.getId());
+            assertEquals(now, restored.getDeliveredAt());
+            assertEquals(NotificationStatus.DELIVERED, restored.getStatus());
         }
     }
 

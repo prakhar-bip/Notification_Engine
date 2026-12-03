@@ -1,11 +1,11 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   application:
     name: notification-engine
 
-  # ─── MySQL ─────────────────────────────────────────────────
+  # ─── MySQL (Overridable via SPRING_DATASOURCE_* env vars) ───
   datasource:
     url: jdbc:mysql://localhost:3306/notification_engine?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ne_user
@@ -19,18 +19,21 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: validate
+      ddl-auto: ${JPA_DDL_AUTO:validate}
     show-sql: false
     properties:
       hibernate:
-        dialect: org.hibernate.dialect.MySQLDialect
         format_sql: true
         jdbc:
           batch_size: 50
         order_inserts: true
         order_updates: true
 
-  # ─── Kafka ─────────────────────────────────────────────────
+  sql:
+    init:
+      mode: never
+
+  # ─── Kafka ──────────────────────────────────────────────────
   kafka:
     bootstrap-servers: localhost:9092
     producer:
@@ -51,35 +54,47 @@ spring:
         spring.json.trusted.packages: "com.notificationengine.*"
       enable-auto-commit: false
 
-  # ─── Redis ─────────────────────────────────────────────────
+  # ─── Redis ──────────────────────────────────────────────────
   data:
     redis:
       host: localhost
       port: 6379
       timeout: 5000ms
 
-  # ─── Jackson ───────────────────────────────────────────────
+  # ─── Jackson ────────────────────────────────────────────────
   jackson:
     serialization:
       write-dates-as-timestamps: false
     default-property-inclusion: non_null
 
-# ─── App Config ──────────────────────────────────────────────
+# ─── App Config ───────────────────────────────────────────────
 notification:
+  queue:
+    mode: ${NOTIFICATION_QUEUE_MODE:kafka}
+  redis:
+    enabled: ${NOTIFICATION_REDIS_ENABLED:true}
+
   kafka:
+    auto-create-topics: ${KAFKA_AUTO_CREATE_TOPICS:true}
+    compression-type: ${KAFKA_COMPRESSION_TYPE:gzip}
     topics:
       high-priority: notifications.high-priority
       low-priority: notifications.low-priority
       dlq: notifications.dlq
+    topic-partitions:
+      high: ${KAFKA_HIGH_PARTITIONS:6}
+      low: ${KAFKA_LOW_PARTITIONS:3}
+      dlq: ${KAFKA_DLQ_PARTITIONS:2}
     consumer:
-      high-priority-concurrency: 6
-      low-priority-concurrency: 3
+      high-priority-concurrency: ${KAFKA_HIGH_CONCURRENCY:6}
+      low-priority-concurrency: ${KAFKA_LOW_CONCURRENCY:3}
 
   retry:
-    max-attempts: 5
+    max-attempts: ${RETRY_MAX_ATTEMPTS:5}
     initial-interval-ms: 1000
     multiplier: 2.0
     max-interval-ms: 60000
+    poll-interval-ms: ${RETRY_POLL_INTERVAL_MS:5000}
 
   idempotency:
     ttl-hours: 24
@@ -106,7 +121,16 @@ notification:
     push:
       enabled: true
 
-# ─── Actuator / Metrics ─────────────────────────────────────
+  simulation:
+    random-failure-enabled: ${SIMULATION_RANDOM_FAILURE:true}
+    email-failure-percent: 5
+    sms-failure-percent: 3
+    push-failure-percent: 2
+
+  demo:
+    seed-on-empty: ${DEMO_SEED_ON_EMPTY:false}
+
+# ─── Actuator / Metrics ───────────────────────────────────────
 management:
   endpoints:
     web:

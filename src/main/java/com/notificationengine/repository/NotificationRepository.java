@@ -30,6 +30,8 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     List<Notification> findByStatus(NotificationStatus status);
 
+    Page<Notification> findAllByOrderByIdDesc(Pageable pageable);
+
     @Query("SELECT n FROM Notification n WHERE n.status = :status AND n.nextRetryAt <= :now")
     List<Notification> findRetryableNotifications(
             @Param("status") NotificationStatus status,

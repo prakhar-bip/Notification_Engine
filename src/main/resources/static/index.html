@@ -3,14 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Notification Engine - Admin Dashboard</title>
-    <!-- Modern Google Fonts -->
+    <title>Notification Engine - Live Control Center</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- FontAwesome for Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- Style Sheet -->
     <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -32,21 +29,47 @@
                     <i class="fa-solid fa-route"></i> Audit Viewer
                 </button>
                 <button class="nav-item" id="btn-tab-sandbox" onclick="switchTab('sandbox')">
-                    <i class="fa-solid fa-paper-plane"></i> Sandbox Test
+                    <i class="fa-solid fa-paper-plane"></i> Sandbox &amp; Proofs
                 </button>
             </nav>
+
+            <div class="infra-panel" id="infra-panel">
+                <div class="infra-row">
+                    <span>Queue</span>
+                    <code id="infra-queue">...</code>
+                </div>
+                <div class="infra-row">
+                    <span>Database</span>
+                    <code id="infra-db">...</code>
+                </div>
+                <div class="infra-row">
+                    <span>Cache</span>
+                    <code id="infra-cache">...</code>
+                </div>
+                <div class="infra-links">
+                    <a href="/api/v1/admin/health" target="_blank" rel="noopener">Health JSON</a>
+                    <a href="/actuator/prometheus" target="_blank" rel="noopener">Prometheus</a>
+                </div>
+            </div>
+
             <div class="sidebar-footer">
-                <span class="status-indicator online"></span>
-                <span>System Status: Active</span>
+                <span class="status-indicator online" id="system-dot"></span>
+                <span id="system-status-text">System Status: Checking...</span>
             </div>
         </aside>
 
         <!-- ─── Main Content Window ─────────────────────────────── -->
         <main class="main-content">
             <header class="top-header">
-                <h1 id="page-title">Dashboard Overview</h1>
+                <div>
+                    <h1 id="page-title">Dashboard Overview</h1>
+                    <p class="header-subtitle">Event-Driven Multi-Channel Notification Pipeline (Email · SMS · Push)</p>
+                </div>
                 <div class="header-actions">
-                    <button class="btn btn-secondary" id="btn-refresh-stats" onclick="loadStats()">
+                    <button class="btn btn-secondary" onclick="switchTab('sandbox')">
+                        <i class="fa-solid fa-flask"></i> Live Proofs
+                    </button>
+                    <button class="btn btn-secondary" id="btn-refresh-stats" onclick="refreshOverview()">
                         <i class="fa-solid fa-arrows-rotate"></i> Refresh
                     </button>
                 </div>
@@ -72,21 +95,20 @@
                     <div class="stat-card warning">
                         <div class="stat-icon"><i class="fa-solid fa-ban"></i></div>
                         <div class="stat-info">
-                            <span class="stat-label">Suppressed Messages</span>
+                            <span class="stat-label">Suppressed / Limited</span>
                             <h2 class="stat-value" id="stat-suppressed">0</h2>
                         </div>
                     </div>
                     <div class="stat-card danger">
                         <div class="stat-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
                         <div class="stat-info">
-                            <span class="stat-label">Failed Deliveries</span>
+                            <span class="stat-label">Failed (DLQ)</span>
                             <h2 class="stat-value" id="stat-failed">0</h2>
                         </div>
                     </div>
                 </div>
 
                 <div class="dashboard-grid">
-                    <!-- Status Table Card -->
                     <div class="dashboard-card status-distribution">
                         <h3>Delivery States</h3>
                         <div class="distribution-list" id="distribution-status-list">
@@ -94,7 +116,6 @@
                         </div>
                     </div>
 
-                    <!-- Channel Metrics Card -->
                     <div class="dashboard-card channel-metrics">
                         <h3>Channel Performance</h3>
                         <div class="channel-breakdown-list" id="channel-breakdown-list">
@@ -102,12 +123,39 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="dashboard-card recent-card">
+                    <div class="card-header-row">
+                        <h3>Recent Notifications</h3>
+                        <span class="help-block">Click "Trace" on any row to inspect its live state-machine audit trail</span>
+                    </div>
+                    <div class="table-container">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>User</th>
+                                    <th>Channel</th>
+                                    <th>Priority</th>
+                                    <th>Recipient</th>
+                                    <th>Status</th>
+                                    <th>Retries</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recent-notifications-tbody">
+                                <tr>
+                                    <td colspan="8" class="text-center">Loading recent notifications...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </section>
 
             <!-- ─── Tab 2: Suppressions (Opt-out Manager) ───────────── -->
             <section id="tab-suppressions" class="tab-pane">
                 <div class="manager-layout">
-                    <!-- Add Opt-Out Form -->
                     <div class="manager-card card-form">
                         <h3>Suppress User Channel</h3>
                         <p class="card-desc">Opt-out a user from receiving messages on a specific channel.</p>
@@ -130,7 +178,6 @@
                         </form>
                     </div>
 
-                    <!-- Suppressions List Table -->
                     <div class="manager-card card-list">
                         <h3>Active Suppressions (Opt-Outs)</h3>
                         <div class="table-container">
@@ -159,9 +206,9 @@
                 <div class="audit-layout">
                     <div class="audit-card search-card">
                         <h3>Trace Notification Lifecycle</h3>
-                        <p class="card-desc">Enter a notification ID to fetch its structural metadata and visual state machine transitions.</p>
+                        <p class="card-desc">Enter a Notification ID (e.g. <code>1</code>) or Idempotency Key (e.g. <code>demo-dlq-004</code>) to inspect its state transitions.</p>
                         <div class="search-bar-row">
-                            <input type="number" id="audit-search-input" placeholder="Enter Notification ID (e.g. 1)" required>
+                            <input type="text" id="audit-search-input" placeholder="Notification ID or Idempotency Key" required>
                             <button class="btn btn-primary" id="btn-search-audit" onclick="searchAuditTrail()">
                                 <i class="fa-solid fa-magnifying-glass"></i> Trace
                             </button>
@@ -170,9 +217,9 @@
 
                     <div class="audit-card result-card" id="audit-result-card" style="display: none;">
                         <div class="audit-result-grid">
-                            <!-- Metadata details -->
                             <div class="meta-details">
                                 <h4>Notification Details</h4>
+                                <div class="meta-row"><strong>ID:</strong> <span id="audit-notif-id">N/A</span></div>
                                 <div class="meta-row"><strong>Status:</strong> <span class="badge" id="audit-badge-status">QUEUED</span></div>
                                 <div class="meta-row"><strong>Idempotency Key:</strong> <span id="audit-idemp-key">N/A</span></div>
                                 <div class="meta-row"><strong>User ID:</strong> <span id="audit-user-id">N/A</span></div>
@@ -180,26 +227,65 @@
                                 <div class="meta-row"><strong>Recipient:</strong> <span id="audit-recipient">N/A</span></div>
                                 <div class="meta-row"><strong>Retries:</strong> <span id="audit-retries">0 / 5</span></div>
                                 <div class="meta-row"><strong>Last Error:</strong> <span class="text-danger" id="audit-error">None</span></div>
+
+                                <div id="dlq-reprocess-box" class="dlq-reprocess-box" style="display: none;">
+                                    <h5><i class="fa-solid fa-rotate-right"></i> DLQ Recovery</h5>
+                                    <p class="help-block">Re-queue this FAILED notification. Optionally update the recipient (e.g. <code>recovered@example.com</code>).</p>
+                                    <input type="text" id="dlq-override-recipient" placeholder="Optional new recipient">
+                                    <button type="button" class="btn btn-primary btn-block" onclick="reprocessCurrentNotification()">
+                                        Reprocess from DLQ
+                                    </button>
+                                </div>
                             </div>
-                            <!-- Lifecycle timeline -->
                             <div class="timeline-container">
                                 <h4>Lifecycle Timeline</h4>
-                                <div class="timeline" id="audit-timeline">
-                                    <!-- Dynamic Timeline elements -->
-                                </div>
+                                <div class="timeline" id="audit-timeline"></div>
                             </div>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- ─── Tab 4: Sandbox Tester ───────────────────────────── -->
+            <!-- ─── Tab 4: Sandbox & Live Proof Scenarios ────────────── -->
             <section id="tab-sandbox" class="tab-pane">
                 <div class="sandbox-layout">
+                    <!-- 1-Click Proof Scenarios -->
                     <div class="sandbox-card">
-                        <h3>Ingest Test Notification</h3>
-                        <p class="card-desc">Simulate a request call to `/api/v1/notifications` to trigger templates or custom bodies.</p>
-                        
+                        <h3>1-Click Live System Proofs</h3>
+                        <p class="card-desc">Run automated scenarios to demonstrate core distributed systems guarantees live.</p>
+                        <div class="proof-actions-grid">
+                            <button type="button" class="btn btn-secondary proof-btn" onclick="runIdempotencyProof()">
+                                <i class="fa-solid fa-fingerprint"></i>
+                                <span>Test Idempotency Guard</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary proof-btn" onclick="runRateLimitProof()">
+                                <i class="fa-solid fa-gauge-high"></i>
+                                <span>Test Rate Limiter (4x SMS)</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary proof-btn" onclick="runRetryProof()">
+                                <i class="fa-solid fa-arrows-spin"></i>
+                                <span>Test Exponential Retry Recovery</span>
+                            </button>
+                            <button type="button" class="btn btn-secondary proof-btn" onclick="runDlqProof()">
+                                <i class="fa-solid fa-skull-crossbones"></i>
+                                <span>Test DLQ Exhaustion</span>
+                            </button>
+                        </div>
+                        <div id="proof-output-card" class="result-box" style="display: none;">
+                            <div id="proof-output-summary" class="proof-summary"></div>
+                            <pre id="proof-output-json"></pre>
+                            <div id="proof-trace-action" style="margin-top: 12px; display: none;">
+                                <button type="button" class="btn btn-primary" id="btn-proof-trace">
+                                    <i class="fa-solid fa-route"></i> Trace in Audit Viewer
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sandbox-card">
+                        <h3>Ingest Custom Notification</h3>
+                        <p class="card-desc">Send a request to <code>POST /api/v1/notifications</code> using templates or raw payloads.</p>
+
                         <form id="form-send-notification" onsubmit="sendTestNotification(event)">
                             <div class="sandbox-grid">
                                 <div class="col">
@@ -212,11 +298,11 @@
                                     </div>
                                     <div class="form-group">
                                         <label for="snd-user-id">User ID</label>
-                                        <input type="text" id="snd-user-id" placeholder="e.g. user-99" required>
+                                        <input type="text" id="snd-user-id" value="user-99" placeholder="e.g. user-99" required>
                                     </div>
                                     <div class="form-group">
                                         <label for="snd-recipient">Recipient (Email / Phone / Token)</label>
-                                        <input type="text" id="snd-recipient" placeholder="rahul@example.com or +9198765..." required>
+                                        <input type="text" id="snd-recipient" value="rahul@example.com" placeholder="rahul@example.com or +9198765..." required>
                                     </div>
                                 </div>
 
@@ -252,24 +338,22 @@
                                 </div>
                             </div>
 
-                            <!-- Custom body inputs (active if template is none) -->
                             <div id="section-raw-message">
                                 <div class="form-group">
                                     <label for="snd-subject">Subject (Optional - Email only)</label>
-                                    <input type="text" id="snd-subject" placeholder="Enter email subject line">
+                                    <input type="text" id="snd-subject" value="Welcome aboard!" placeholder="Enter email subject line">
                                 </div>
                                 <div class="form-group">
                                     <label for="snd-body">Message Body</label>
-                                    <textarea id="snd-body" rows="4" placeholder="Type notification text..."></textarea>
+                                    <textarea id="snd-body" rows="3" placeholder="Type notification text...">Your account is verified and ready.</textarea>
                                 </div>
                             </div>
 
-                            <!-- Template params (active if template is chosen) -->
                             <div id="section-template-params" style="display: none;">
                                 <div class="form-group">
                                     <label for="snd-template-params">Template Parameters (JSON format)</label>
                                     <textarea id="snd-template-params" rows="4">{}</textarea>
-                                    <span class="help-block">Provide a valid JSON mapping placeholders (e.g. <code>{"userName": "John", "otpCode": "123"}</code>).</span>
+                                    <span class="help-block">Provide valid JSON mapping placeholders (e.g. <code>{"userName": "John", "appName": "NE-Engine"}</code>).</span>
                                 </div>
                             </div>
 
@@ -279,20 +363,23 @@
                         </form>
                     </div>
 
-                    <!-- Sandbox Result Overlay -->
                     <div class="sandbox-card result-success-card" id="sandbox-result-card" style="display: none;">
-                        <h4 class="text-success"><i class="fa-solid fa-circle-check"></i> Request Accepted Successfully!</h4>
+                        <h4 id="sandbox-result-title" class="text-success"><i class="fa-solid fa-circle-check"></i> Request Accepted Successfully!</h4>
                         <div class="result-box">
                             <pre id="sandbox-result-json"></pre>
                         </div>
-                        <p class="help-block">The message has been queued. You can copy the <strong>id</strong> above and search for it in the <strong>Audit Viewer</strong> to trace its delivery state!</p>
+                        <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                            <button type="button" class="btn btn-secondary" id="btn-sandbox-trace" style="display: none;">
+                                <i class="fa-solid fa-route"></i> Trace in Audit Viewer
+                            </button>
+                            <span class="help-block" id="sandbox-result-help">Queued for async delivery.</span>
+                        </div>
                     </div>
                 </div>
             </section>
         </main>
     </div>
 
-    <!-- Script file -->
     <script src="/js/app.js"></script>
 </body>
 </html>

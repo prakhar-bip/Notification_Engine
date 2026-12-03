@@ -3,6 +3,7 @@ package com.notificationengine.controller;
 import com.notificationengine.model.dto.BatchNotificationRequest;
 import com.notificationengine.model.dto.NotificationRequest;
 import com.notificationengine.model.dto.NotificationResponse;
+import com.notificationengine.model.entity.NotificationTemplate;
 import com.notificationengine.service.NotificationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -25,8 +26,6 @@ public class NotificationController {
 
     private final NotificationService notificationService;
 
-    // ─── Send single notification ───────────────────────────
-
     @PostMapping
     public ResponseEntity<NotificationResponse> send(@Valid @RequestBody NotificationRequest request) {
         log.info("POST /api/v1/notifications | key={}, channel={}, priority={}, recipient={}",
@@ -36,8 +35,6 @@ public class NotificationController {
         NotificationResponse response = notificationService.sendNotification(request);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(response);
     }
-
-    // ─── Send batch notifications ───────────────────────────
 
     @PostMapping("/batch")
     public ResponseEntity<List<NotificationResponse>> sendBatch(
@@ -49,23 +46,27 @@ public class NotificationController {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(responses);
     }
 
-    // ─── Get notification status by ID ──────────────────────
-
-    @GetMapping("/{id}")
-    public ResponseEntity<NotificationResponse> getById(@PathVariable Long id) {
-        NotificationResponse response = notificationService.getNotificationStatus(id);
-        return ResponseEntity.ok(response);
+    @GetMapping("/recent")
+    public ResponseEntity<List<NotificationResponse>> getRecent(
+            @RequestParam(defaultValue = "15") int limit) {
+        return ResponseEntity.ok(notificationService.getRecentNotifications(limit));
     }
 
-    // ─── Get notification status by idempotency key ─────────
+    @GetMapping("/templates")
+    public ResponseEntity<List<NotificationTemplate>> getTemplates() {
+        return ResponseEntity.ok(notificationService.getActiveTemplates());
+    }
+
+    @GetMapping("/stats")
+    public ResponseEntity<Map<String, Object>> getStats() {
+        return ResponseEntity.ok(notificationService.getStats());
+    }
 
     @GetMapping("/key/{idempotencyKey}")
     public ResponseEntity<NotificationResponse> getByKey(@PathVariable String idempotencyKey) {
         NotificationResponse response = notificationService.getNotificationByKey(idempotencyKey);
         return ResponseEntity.ok(response);
     }
-
-    // ─── List notifications for a user ──────────────────────
 
     @GetMapping("/user/{userId}")
     public ResponseEntity<Page<NotificationResponse>> getByUser(
@@ -77,10 +78,9 @@ public class NotificationController {
         return ResponseEntity.ok(responses);
     }
 
-    // ─── Aggregated stats ───────────────────────────────────
-
-    @GetMapping("/stats")
-    public ResponseEntity<Map<String, Object>> getStats() {
-        return ResponseEntity.ok(notificationService.getStats());
+    @GetMapping("/{id}")
+    public ResponseEntity<NotificationResponse> getById(@PathVariable Long id) {
+        NotificationResponse response = notificationService.getNotificationStatus(id);
+        return ResponseEntity.ok(response);
     }
 }

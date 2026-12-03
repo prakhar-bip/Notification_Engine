@@ -1,21 +1,25 @@
 package com.notificationengine.retry;
 
-import com.notificationengine.kafka.producer.NotificationProducer;
 import com.notificationengine.model.dto.NotificationEvent;
 import com.notificationengine.model.entity.Notification;
 import com.notificationengine.model.enums.NotificationStatus;
+import com.notificationengine.queue.NotificationEventBus;
 import com.notificationengine.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Scheduled task that polls MySQL for notifications due for retry
- * and re-publishes them to the appropriate Kafka topic.
+ * Scheduled task that polls DB for QUEUED notifications due for retry
+ * and re-publishes them to the event bus after clearing nextRetryAt.
  */
 @Component
 @RequiredArgsConstructor
@@ -23,9 +27,10 @@ import java.util.List;
 public class RetryScheduler {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationProducer notificationProducer;
+    private final NotificationEventBus eventBus;
 
-    @Scheduled(fixedDelayString = "5000") // Poll every 5 seconds
+    @Scheduled(fixedDelayString = "${notification.retry.poll-interval-ms:5000}")
+    @Transactional
     public void processRetries() {
         List<Notification> retryable = notificationRepository.findRetryableNotifications(
                 NotificationStatus.QUEUED, LocalDateTime.now());
@@ -35,36 +40,26 @@ public class RetryScheduler {
         }
 
         log.info("Found {} notifications due for retry", retryable.size());
+        List<NotificationEvent> eventsToPublish = new ArrayList<>();
 
         for (Notification notification : retryable) {
-            try {
-                NotificationEvent event = NotificationEvent.builder()
-                        .notificationId(notification.getId())
-                        .idempotencyKey(notification.getIdempotencyKey())
-                        .userId(notification.getUserId())
-                        .channel(notification.getChannel())
-                        .priority(notification.getPriority())
-                        .subject(notification.getSubject())
-                        .body(notification.getBody())
-                        .recipient(notification.getRecipient())
-                        .retryCount(notification.getRetryCount())
-                        .maxRetries(notification.getMaxRetries())
-                        .createdAt(notification.getCreatedAt())
-                        .build();
+            notification.setNextRetryAt(null);
+            notificationRepository.save(notification);
+            eventsToPublish.add(NotificationEvent.from(notification));
+            log.info("Claimed notification {} for retry attempt {}",
+                    notification.getId(), notification.getRetryCount());
+        }
 
-                notificationProducer.publish(event);
-
-                // Clear next_retry_at so it won't be picked up again immediately
-                notification.setNextRetryAt(null);
-                notificationRepository.save(notification);
-
-                log.info("Re-published notification {} for retry attempt {}",
-                        notification.getId(), notification.getRetryCount());
-
-            } catch (Exception e) {
-                log.error("Failed to re-publish notification {} for retry",
-                        notification.getId(), e);
-            }
+        Runnable publishAction = () -> eventsToPublish.forEach(eventBus::publish);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    publishAction.run();
+                }
+            });
+        } else {
+            publishAction.run();
         }
     }
 }

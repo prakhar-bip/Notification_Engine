@@ -11,7 +11,8 @@ A production-grade notification system built with **Java 17**, **Spring Boot 3**
 - [How It Works — Architecture](#how-it-works--architecture)
 - [Core Concepts Explained](#core-concepts-explained)
 - [Project Structure](#project-structure)
-- [Quick Start](#quick-start)
+- [Quick Start (Local Docker)](#quick-start)
+- [Free-Tier Cloud Deployment](#free-tier-cloud-deployment)
 - [API Reference](#api-reference)
 - [Monitoring](#monitoring)
 - [Resume-Ready Bullets](#resume-ready-bullets)
@@ -36,12 +37,13 @@ This engine handles all of that:
 
 | Tool | What It Is | Why We Use It Here |
 |------|-----------|-------------------|
-| **Java 17 + Spring Boot 3** | The main programming language and framework | Industry standard for backend services; Spring Boot removes boilerplate so you focus on business logic |
-| **Apache Kafka** | A distributed message queue / event streaming platform | Decouples the API from the processing; lets us handle traffic spikes without dropping notifications |
-| **MySQL 8** | A relational database | Stores all notifications, templates, and audit logs permanently |
-| **Redis 7** | An in-memory key-value store (like a super-fast dictionary) | Used for two things: preventing duplicate sends, and caching notification status for fast reads |
-| **Docker Compose** | A tool to run multiple services together locally | Lets you start Kafka + MySQL + Redis + the app with a single command |
-| **Micrometer + Prometheus** | Metrics collection tools | Expose numbers like "how many notifications succeeded/failed" so you can monitor the system |
+| **Java 17 + Spring Boot 3.2** | Core backend language & framework | Powers REST ingestion, JPA persistence, scheduling, Actuator, and embedded control-center UI |
+| **Apache Kafka (Spring Kafka)** | Distributed event streaming platform | Decouples API ingestion from delivery via priority-tiered topics (`high-priority`, `low-priority`, `dlq`) |
+| **MySQL 8 / Spring Data JPA (Hibernate)** | Relational database & ORM | Stores notifications, templates, opt-out suppressions, and full state-transition audit logs |
+| **Redis 7 (Spring Data Redis)** | In-memory key-value & ZSET store | Powers atomic `SETNX` idempotency locks, ZSET sliding-window rate limiting, suppression negative caching, and status caching |
+| **Micrometer + Prometheus** | Observability & metrics registry | Exposes custom throughput, failure, retry, rate-limit, and DLQ metrics at `/actuator/prometheus` |
+| **Docker & Render Blueprint** | Containerization & cloud PaaS config | Multi-stage Alpine image tuned for 512 MB free-tier containers (`render.yaml`, `cloud` & `demo` profiles) |
+| **HTML5 / CSS3 / Vanilla JS** | Zero-build Admin Dashboard SPA | Serves live metrics, opt-out manager, state-machine audit viewer, DLQ reprocessor, and 1-click proof tester |
 
 ---
 
@@ -245,66 +247,52 @@ Pre-seeded templates included:
 ## Project Structure
 
 ```
-notification-engine/
-├── docker-compose.yml          # Starts all services: Kafka, MySQL, Redis, App
-├── Dockerfile                  # Multi-stage build for the Java app
-├── pom.xml                     # Maven dependencies
-├── load-test.sh                # Script to send bulk test notifications
+Notification_Engine/
+├── docker-compose.yml              # Starts Kafka, Zookeeper, MySQL, Redis, App
+├── Dockerfile                      # Multi-stage Alpine build tuned for 512MB containers
+├── render.yaml                     # Render free-tier deployment blueprint
+├── .env.cloud.example              # Env template for Aiven Kafka/MySQL + Upstash Redis
+├── DEPLOYMENT_FREE_TIER.md         # Step-by-step $0 cloud deployment guide
+├── pom.xml                         # Maven dependencies & Java 17/25 build config
+├── load-test.sh                    # Load test & idempotency verification script
 └── src/
     ├── main/
     │   ├── java/com/notificationengine/
-    │   │   ├── NotificationEngineApplication.java   # App entry point
+    │   │   ├── NotificationEngineApplication.java
     │   │   ├── config/
-    │   │   │   ├── KafkaConfig.java                 # Priority-tiered consumer setup
-    │   │   │   ├── RedisConfig.java                 # Cache configuration
-    │   │   │   └── AsyncConfig.java                 # Thread pool setup
+    │   │   │   ├── KafkaConfig.java             # Kafka producer/consumer/SSL & topic setup
+    │   │   │   ├── RedisConfig.java             # Jackson JavaTime Redis serializer config
+    │   │   │   └── TemplateSeeder.java          # Idempotent template & demo data seeder
     │   │   ├── controller/
-    │   │   │   ├── NotificationController.java      # REST API endpoints
-    │   │   │   └── AdminController.java             # Health check + audit endpoints
-    │   │   ├── model/
-    │   │   │   ├── entity/
-    │   │   │   │   ├── Notification.java            # DB entity for a notification
-    │   │   │   │   ├── NotificationTemplate.java    # DB entity for templates
-    │   │   │   │   └── DeliveryAuditLog.java        # Records every status change
-    │   │   │   ├── enums/
-    │   │   │   │   ├── NotificationStatus.java      # QUEUED, DISPATCHED, etc.
-    │   │   │   │   ├── NotificationChannel.java     # EMAIL, SMS, PUSH
-    │   │   │   │   └── Priority.java                # HIGH, LOW
-    │   │   │   └── dto/
-    │   │   │       ├── NotificationRequest.java     # Incoming API payload
-    │   │   │       ├── NotificationResponse.java    # Outgoing API response
-    │   │   │       ├── NotificationEvent.java       # Kafka message payload
-    │   │   │       └── BatchNotificationRequest.java
+    │   │   │   ├── NotificationController.java  # Ingestion, stats, recent, templates APIs
+    │   │   │   ├── SuppressionController.java   # Opt-out management APIs
+    │   │   │   └── AdminController.java         # Health, audit trail & DLQ reprocess APIs
+    │   │   ├── queue/
+    │   │   │   ├── NotificationEventBus.java    # Queue abstraction
+    │   │   │   ├── KafkaEventBus.java           # Apache Kafka transport
+    │   │   │   └── InMemoryEventBus.java        # Priority-tiered standalone mode transport
     │   │   ├── service/
-    │   │   │   ├── NotificationService.java         # Main orchestration logic
-    │   │   │   ├── DeliveryStatusService.java       # State machine + Redis cache
-    │   │   │   ├── IdempotencyService.java          # Redis deduplication
-    │   │   │   ├── TemplateEngine.java              # Resolves {{placeholders}}
-    │   │   │   └── channel/
-    │   │   │       ├── ChannelDispatcher.java       # Interface all channels implement
-    │   │   │       ├── ChannelRouter.java           # Picks the right dispatcher
-    │   │   │       ├── EmailDispatcher.java
-    │   │   │       ├── SmsDispatcher.java
-    │   │   │       └── PushDispatcher.java
-    │   │   ├── kafka/
-    │   │   │   ├── producer/
-    │   │   │   │   └── NotificationProducer.java    # Publishes events to Kafka
-    │   │   │   └── consumer/
-    │   │   │       └── NotificationConsumer.java    # Reads from Kafka and processes
-    │   │   ├── retry/
-    │   │   │   ├── RetryService.java                # Exponential backoff + DLQ logic
-    │   │   │   └── RetryScheduler.java              # Polls DB for pending retries
-    │   │   └── exception/
-    │   │       ├── GlobalExceptionHandler.java
-    │   │       ├── DuplicateNotificationException.java
-    │   │       ├── InvalidStateTransitionException.java
-    │   │       └── DispatchFailedException.java
+    │   │   │   ├── NotificationService.java     # Validation, template render, persist, publish
+    │   │   │   ├── NotificationProcessor.java   # Core async delivery pipeline
+    │   │   │   ├── DeliveryStatusService.java   # State machine + Redis cache + audit log
+    │   │   │   ├── IdempotencyService.java      # Redis SETNX lock + fallback deduplication
+    │   │   │   ├── SuppressionService.java      # Opt-out cache-aside + negative caching
+    │   │   │   ├── RateLimiterService.java      # Redis ZSET sliding-window rate limiter
+    │   │   │   ├── TemplateEngine.java          # Resolves {{placeholder}} syntax
+    │   │   │   └── channel/                     # Strategy Pattern channel dispatchers
+    │   │   ├── kafka/                           # Kafka producer & priority consumers
+    │   │   ├── retry/                           # Exponential backoff scheduler & DLQ routing
+    │   │   ├── model/                           # JPA entities, enums, DTOs
+    │   │   ├── repository/                      # Spring Data JPA repositories
+    │   │   └── exception/                       # Global exception handler
     │   └── resources/
-    │       ├── application.yml                      # All configuration
-    │       └── schema.sql                           # DB table definitions
+    │       ├── application.yml                  # Base / Docker configuration
+    │       ├── application-cloud.yml            # Free-tier external Kafka/MySQL/Redis profile
+    │       ├── application-demo.yml             # Standalone single-container demo profile
+    │       ├── schema.sql                       # MySQL schema & seed templates
+    │       └── static/                          # Admin Control Center SPA (HTML/CSS/JS)
     └── test/
-        └── java/com/notificationengine/
-            └── NotificationEngineUnitTests.java
+        └── java/com/notificationengine/         # Unit & Spring Boot integration tests
 ```
 
 ---
@@ -326,8 +314,8 @@ Make sure you have the following installed:
 ### Step 1 — Clone the repository
 
 ```bash
-git clone https://github.com/the-evolver/notification-engine.git
-cd notification-engine
+git clone https://github.com/prakhar-bip/Notification_Engine.git
+cd Notification_Engine
 ```
 
 ---
@@ -492,21 +480,35 @@ GET /api/v1/notifications/user/{userId}?page=0&size=20
 
 ---
 
-### System Stats
+### Recent Notifications, Templates & System Stats
 
 ```
+GET /api/v1/notifications/recent?limit=15
+GET /api/v1/notifications/templates
 GET /api/v1/notifications/stats
 ```
 
 ---
 
-### Full Audit Trail
+### User Opt-Out Suppressions
 
 ```
-GET /api/v1/admin/audit/{notificationId}
+GET    /api/v1/suppressions
+POST   /api/v1/suppressions
+DELETE /api/v1/suppressions?userId=user-42&channel=EMAIL
 ```
 
-Returns every status transition with timestamps — useful for debugging delivery issues.
+---
+
+### Full Audit Trail & Manual DLQ Reprocessing
+
+```
+GET  /api/v1/admin/audit/{notificationId}
+POST /api/v1/admin/notifications/{notificationId}/reprocess?recipient=fixed@example.com
+GET  /api/v1/admin/health
+```
+
+Returns every status transition with timestamps and allows manual reprocessing of `FAILED` notifications from the DLQ.
 
 ---
 
@@ -518,6 +520,17 @@ GET /actuator/prometheus
 
 ---
 
+## Free-Tier Cloud Deployment
+
+This project is pre-configured for **$0/month free-tier cloud deployment** (no credit card required) via `render.yaml`, `Dockerfile`, and Spring profiles:
+
+- **1-Click Demo Mode (`SPRING_PROFILES_ACTIVE=demo`)**: Runs inside a single 512 MB Render container using embedded H2 (MySQL mode), priority-tiered async executor pools, and in-memory fallback caching — stays live permanently with zero expiring database trials.
+- **Full Distributed Cloud Mode (`SPRING_PROFILES_ACTIVE=cloud`)**: Connects to **Aiven Free Apache Kafka** (SSL/PEM, 2-partition cap), **Aiven Free MySQL** / **TiDB Cloud Serverless**, and **Upstash Free Redis** (`rediss://`), or runs full `docker-compose` on an **Oracle Cloud Always Free** VM.
+
+See the complete step-by-step instructions in [DEPLOYMENT_FREE_TIER.md](DEPLOYMENT_FREE_TIER.md).
+
+---
+
 ## Monitoring
 
 The following metrics are exposed at `GET /actuator/prometheus` and can be visualized with a Grafana dashboard:
@@ -525,14 +538,26 @@ The following metrics are exposed at `GET /actuator/prometheus` and can be visua
 | Metric | What It Measures |
 |--------|-----------------|
 | `notification.received` | Total notifications accepted by the API |
-| `notification.kafka.published` | Events successfully published to Kafka |
-| `notification.consumer.processed` | Notifications successfully processed |
+| `notification.kafka.published` | Events successfully published to the queue |
+| `notification.consumer.processed` | Notifications successfully delivered |
 | `notification.consumer.skipped` | Duplicates blocked by idempotency check |
+| `notification.consumer.suppressed` | Notifications blocked by user opt-out list |
+| `notification.consumer.ratelimited` | Notifications throttled by sliding-window rate limiter |
 | `notification.dispatch.success` | Successful deliveries, per channel |
 | `notification.dispatch.failure` | Failed deliveries, per channel |
-| `notification.dispatch.duration` | How long delivery takes, per channel |
-| `notification.retry.count` | Number of retry attempts made |
-| `notification.dlq.count` | Notifications sent to the Dead Letter Queue |
+| `notification.dispatch.duration` | Delivery latency timer, per channel |
+| `notification.retry.count` | Number of exponential-backoff retry attempts |
+| `notification.dlq.count` | Notifications routed to the Dead Letter Queue |
+
+---
+
+## Resume-Ready Bullets
+
+- Engineered a **high-throughput, event-driven notification engine** in **Java 17** and **Spring Boot 3** supporting Email, SMS, and Push delivery via priority-tiered **Apache Kafka** topics (`high-priority`, `low-priority`, `dlq`) with configurable partition-matched consumer concurrency.
+- Implemented **Redis-backed distributed idempotency** (`SETNX` short processing lock + 24h completion TTL) and **DB state guards** to guarantee zero duplicate deliveries across Kafka consumer redeliveries.
+- Built a **Redis Sorted Set (ZSET) sliding-window rate limiter** with fail-open resilience and a **cache-aside user suppression service** with negative lookup caching to prevent cache penetration.
+- Designed a validated **delivery state machine** (`QUEUED → DISPATCHED → DELIVERED / FAILED / SUPPRESSED / RATE_LIMITED`) with **MySQL** persistence, full **audit trail logging**, **exponential backoff retries**, and manual **DLQ reprocessing** APIs.
+- Instrumented custom **Micrometer + Prometheus** observability metrics, built an interactive **Control Center dashboard** for live system verification, and containerized the service for zero-cost cloud deployment.
 
 ---
 

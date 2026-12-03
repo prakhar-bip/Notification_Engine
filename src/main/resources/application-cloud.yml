@@ -1,0 +1,56 @@
+# ================================================================
+# Cloud Free-Tier Profile (Render + Aiven Kafka + Aiven MySQL / TiDB + Upstash Redis)
+# Activate with: SPRING_PROFILES_ACTIVE=cloud
+# ================================================================
+
+spring:
+  kafka:
+    producer:
+      properties:
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+
+  datasource:
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      idle-timeout: 180000
+      max-lifetime: 600000
+      connection-timeout: 30000
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+notification:
+  queue:
+    mode: ${NOTIFICATION_QUEUE_MODE:kafka}
+  redis:
+    enabled: ${NOTIFICATION_REDIS_ENABLED:true}
+
+  kafka:
+    auto-create-topics: ${KAFKA_AUTO_CREATE_TOPICS:true}
+    compression-type: gzip
+    # Respects Aiven Free Kafka limit (max 2 partitions per topic, 5 topics)
+    topic-partitions:
+      high: ${KAFKA_HIGH_PARTITIONS:2}
+      low: ${KAFKA_LOW_PARTITIONS:2}
+      dlq: ${KAFKA_DLQ_PARTITIONS:1}
+    # Tuned for 512MB RAM free-tier containers
+    consumer:
+      high-priority-concurrency: ${KAFKA_HIGH_CONCURRENCY:2}
+      low-priority-concurrency: ${KAFKA_LOW_CONCURRENCY:1}
+
+  retry:
+    max-attempts: ${RETRY_MAX_ATTEMPTS:3}
+    poll-interval-ms: 3000
+
+  demo:
+    seed-on-empty: ${DEMO_SEED_ON_EMPTY:true}
+
+logging:
+  level:
+    com.notificationengine: INFO
+    org.apache.kafka: WARN
+    org.springframework.kafka: WARN

@@ -20,6 +20,7 @@ public class NotificationResponse {
     private NotificationStatus status;
     private String recipient;
     private Integer retryCount;
+    private Integer maxRetries;
     private String lastError;
     private LocalDateTime dispatchedAt;
     private LocalDateTime deliveredAt;

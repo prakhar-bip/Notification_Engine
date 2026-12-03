@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     subject             VARCHAR(500) NULL,
     body                TEXT         NOT NULL,
     recipient           VARCHAR(255) NOT NULL COMMENT 'email/phone/device-token',
-    metadata            JSON         NULL COMMENT 'Extra key-value pairs',
+    metadata            TEXT         NULL COMMENT 'Extra key-value pairs (JSON)',
     retry_count         INT          NOT NULL DEFAULT 0,
     max_retries         INT          NOT NULL DEFAULT 5,
     next_retry_at       TIMESTAMP    NULL,

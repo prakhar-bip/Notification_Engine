@@ -5,6 +5,8 @@ import com.notificationengine.model.enums.NotificationStatus;
 import com.notificationengine.model.enums.Priority;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -24,26 +26,30 @@ public class Notification {
     @Column(name = "idempotency_key", nullable = false, unique = true)
     private String idempotencyKey;
 
-    @Column(name = "user_id", nullable = false)
+    @Column(name = "user_id", nullable = false, length = 100)
     private String userId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 20)
     private NotificationChannel channel;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 10)
     @Builder.Default
     private Priority priority = Priority.LOW;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 20)
     @Builder.Default
     private NotificationStatus status = NotificationStatus.QUEUED;
 
-    @Column(name = "template_code")
+    @Column(name = "template_code", length = 100)
     private String templateCode;
 
+    @Column(length = 500)
     private String subject;
 
     @Column(nullable = false, columnDefinition = "TEXT")
@@ -52,7 +58,7 @@ public class Notification {
     @Column(nullable = false)
     private String recipient;
 
-    @Column(columnDefinition = "JSON")
+    @Column(columnDefinition = "TEXT")
     private String metadata;
 
     @Column(name = "retry_count")

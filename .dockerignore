@@ -1,0 +1,13 @@
+target/
+.git/
+.github/
+.idea/
+*.iml
+*.log
+.DS_Store
+.env
+.env.*
+!.env.cloud.example
+README.md
+INTERVIEW_GUIDE.md
+DEPLOYMENT_FREE_TIER.md

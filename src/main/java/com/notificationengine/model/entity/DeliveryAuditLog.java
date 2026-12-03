@@ -3,6 +3,8 @@ package com.notificationengine.model.entity;
 import com.notificationengine.model.enums.NotificationStatus;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -23,11 +25,13 @@ public class DeliveryAuditLog {
     private Long notificationId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "previous_status", nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "previous_status", nullable = false, length = 20)
     private NotificationStatus previousStatus;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "new_status", nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "new_status", nullable = false, length = 20)
     private NotificationStatus newStatus;
 
     @Column(columnDefinition = "TEXT")

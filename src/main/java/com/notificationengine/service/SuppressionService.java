@@ -3,27 +3,26 @@ package com.notificationengine.service;
 import com.notificationengine.model.entity.Suppression;
 import com.notificationengine.model.enums.NotificationChannel;
 import com.notificationengine.repository.SuppressionRepository;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Suppression List Service.
  * Manages user opt-outs per channel (Email, SMS, Push).
  *
- * SDE DESIGN CHOICE (Cache-Aside + Negative Lookup Caching):
- * - To prevent hammering MySQL for suppression checks on every Kafka message,
- *   we use Redis to cache suppression status.
- * - We cache BOTH positive (is opted out -> "true") and negative (is NOT opted out -> "false") lookups.
- * - Caching negative lookups prevents Cache Penetration, an interview-favorite concept
- *   where attackers or high traffic bypass the cache by querying non-existent keys.
+ * Uses Cache-Aside + Negative Lookup Caching ("true" / "false") in Redis
+ * with graceful DB/in-memory fallback when Redis is disabled or unavailable.
  */
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class SuppressionService {
 
@@ -31,28 +30,62 @@ public class SuppressionService {
     private static final Duration CACHE_TTL = Duration.ofHours(24);
 
     private final SuppressionRepository suppressionRepository;
-    private final StringRedisTemplate redisTemplate;
+    private final ObjectProvider<StringRedisTemplate> redisTemplateProvider;
+    private final boolean redisEnabled;
+    private final Map<String, Boolean> localCache = new ConcurrentHashMap<>();
+
+    public SuppressionService(
+            SuppressionRepository suppressionRepository,
+            ObjectProvider<StringRedisTemplate> redisTemplateProvider,
+            @Value("${notification.redis.enabled:true}") boolean redisEnabled) {
+        this.suppressionRepository = suppressionRepository;
+        this.redisTemplateProvider = redisTemplateProvider;
+        this.redisEnabled = redisEnabled;
+    }
 
     /**
      * Check if a user is suppressed for a specific channel.
-     * Uses Redis cache-first with MySQL fallback.
+     * Uses Redis cache-first with database fallback.
      */
     public boolean isSuppressed(String userId, NotificationChannel channel) {
         String cacheKey = getCacheKey(userId, channel);
-        String cachedValue = redisTemplate.opsForValue().get(cacheKey);
+        StringRedisTemplate redis = getRedis();
 
-        if (cachedValue != null) {
-            log.debug("Suppression cache hit for user: {}, channel: {} -> {}", userId, channel, cachedValue);
-            return "true".equals(cachedValue);
+        if (redis != null) {
+            try {
+                String cachedValue = redis.opsForValue().get(cacheKey);
+                if (cachedValue != null) {
+                    log.debug("Suppression cache hit (Redis) for user: {}, channel: {} -> {}",
+                            userId, channel, cachedValue);
+                    return "true".equals(cachedValue);
+                }
+            } catch (Exception e) {
+                log.warn("Redis suppression read failed, falling back to DB for user {}: {}",
+                        userId, e.getMessage());
+            }
+        } else {
+            Boolean localHit = localCache.get(cacheKey);
+            if (localHit != null) {
+                return localHit;
+            }
         }
 
-        // Cache miss -> Query MySQL
+        // Cache miss -> Query DB
         boolean isOptedOut = suppressionRepository.existsByUserIdAndChannel(userId, channel);
-        
-        // Cache the result (even if false, to prevent cache penetration)
-        redisTemplate.opsForValue().set(cacheKey, String.valueOf(isOptedOut), CACHE_TTL);
-        log.info("Suppression cache miss, fetched from DB for user: {}, channel: {} -> {}", userId, channel, isOptedOut);
 
+        // Cache positive & negative lookup to prevent cache penetration
+        if (redis != null) {
+            try {
+                redis.opsForValue().set(cacheKey, String.valueOf(isOptedOut), CACHE_TTL);
+            } catch (Exception e) {
+                log.warn("Redis suppression write failed for user {}: {}", userId, e.getMessage());
+            }
+        } else {
+            localCache.put(cacheKey, isOptedOut);
+        }
+
+        log.info("Suppression cache miss, fetched from DB for user: {}, channel: {} -> {}",
+                userId, channel, isOptedOut);
         return isOptedOut;
     }
 
@@ -68,9 +101,17 @@ public class SuppressionService {
                     .build());
         }
 
-        // Update Redis cache
         String cacheKey = getCacheKey(userId, channel);
-        redisTemplate.opsForValue().set(cacheKey, "true", CACHE_TTL);
+        localCache.put(cacheKey, true);
+
+        StringRedisTemplate redis = getRedis();
+        if (redis != null) {
+            try {
+                redis.opsForValue().set(cacheKey, "true", CACHE_TTL);
+            } catch (Exception e) {
+                log.warn("Redis suppression cache update failed on suppress: {}", e.getMessage());
+            }
+        }
         log.info("User {} opted out from channel: {}", userId, channel);
     }
 
@@ -82,17 +123,29 @@ public class SuppressionService {
         suppressionRepository.findByUserIdAndChannel(userId, channel)
                 .ifPresent(suppressionRepository::delete);
 
-        // Update Redis cache to reflect they are NOT suppressed
         String cacheKey = getCacheKey(userId, channel);
-        redisTemplate.opsForValue().set(cacheKey, "false", CACHE_TTL);
+        localCache.put(cacheKey, false);
+
+        StringRedisTemplate redis = getRedis();
+        if (redis != null) {
+            try {
+                redis.opsForValue().set(cacheKey, "false", CACHE_TTL);
+            } catch (Exception e) {
+                log.warn("Redis suppression cache update failed on allow: {}", e.getMessage());
+            }
+        }
         log.info("User {} opted back into channel: {}", userId, channel);
     }
 
     /**
      * Get all active opt-outs.
      */
-    public java.util.List<Suppression> getAll() {
+    public List<Suppression> getAll() {
         return suppressionRepository.findAll();
+    }
+
+    private StringRedisTemplate getRedis() {
+        return redisEnabled ? redisTemplateProvider.getIfAvailable() : null;
     }
 
     private String getCacheKey(String userId, NotificationChannel channel) {

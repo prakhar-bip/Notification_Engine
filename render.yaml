@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: notification-engine
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/admin/health
+    autoDeploy: true
+    envVars:
+      # Start with 'demo' for instant 1-click free deploy (0 external DB/Redis/Kafka needed),
+      # OR switch to 'cloud' and configure Aiven MySQL/Kafka + Upstash Redis env vars below.
+      - key: SPRING_PROFILES_ACTIVE
+        value: demo
+      - key: DEMO_SEED_ON_EMPTY
+        value: "true"
+      # ── Uncomment & fill to use 'cloud' profile with external free-tier services ──
+      # - key: SPRING_DATASOURCE_URL
+      #   sync: false
+      # - key: SPRING_DATASOURCE_USERNAME
+      #   sync: false
+      # - key: SPRING_DATASOURCE_PASSWORD
+      #   sync: false
+      # - key: SPRING_DATA_REDIS_URL
+      #   sync: false
+      # - key: SPRING_KAFKA_BOOTSTRAP_SERVERS
+      #   sync: false
+      # - key: SPRING_KAFKA_PROPERTIES_SECURITY_PROTOCOL
+      #   value: SSL
+      # - key: SPRING_KAFKA_PROPERTIES_SSL_TRUSTSTORE_TYPE
+      #   value: PEM
+      # - key: SPRING_KAFKA_PROPERTIES_SSL_TRUSTSTORE_CERTIFICATES
+      #   sync: false
+      # - key: SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_TYPE
+      #   value: PEM
+      # - key: SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_CERTIFICATE_CHAIN
+      #   sync: false
+      # - key: SPRING_KAFKA_PROPERTIES_SSL_KEYSTORE_KEY
+      #   sync: false

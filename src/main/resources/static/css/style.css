@@ -679,3 +679,131 @@ input:focus, select:focus, textarea:focus {
 
 .text-success { color: var(--accent-emerald); }
 .text-danger { color: var(--accent-rose); }
+
+.header-subtitle {
+    color: var(--text-muted);
+    font-size: 13px;
+    margin-top: 4px;
+}
+
+.header-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.infra-panel {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border-glass);
+    border-radius: var(--border-radius-md);
+    padding: 12px;
+    margin-bottom: 12px;
+    font-size: 12px;
+}
+
+.infra-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    color: var(--text-muted);
+}
+
+.infra-row code {
+    color: var(--accent-cyan);
+    font-size: 11px;
+}
+
+.infra-links {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-glass);
+}
+
+.infra-links a {
+    color: var(--primary);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: 11px;
+}
+
+.infra-links a:hover {
+    text-decoration: underline;
+}
+
+.recent-card {
+    margin-top: 32px;
+}
+
+.card-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.dlq-reprocess-box {
+    margin-top: 12px;
+    padding: 14px;
+    background: rgba(244, 63, 94, 0.08);
+    border: 1px solid rgba(244, 63, 94, 0.25);
+    border-radius: var(--border-radius-md);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.dlq-reprocess-box h5 {
+    font-family: var(--font-heading);
+    color: var(--accent-rose);
+    font-size: 14px;
+}
+
+.proof-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+}
+
+.proof-btn {
+    flex-direction: column;
+    padding: 14px 12px;
+    text-align: center;
+    gap: 8px;
+}
+
+.proof-summary {
+    font-size: 13px;
+    color: var(--accent-emerald);
+    margin-bottom: 10px;
+    font-weight: 600;
+}
+
+.result-error-card {
+    background: rgba(244, 63, 94, 0.08);
+    border-color: rgba(244, 63, 94, 0.3);
+}
+
+@media (max-width: 960px) {
+    .app-container {
+        flex-direction: column;
+    }
+    .sidebar {
+        position: static;
+        width: 100%;
+        height: auto;
+    }
+    .main-content {
+        margin-left: 0;
+        padding: 20px;
+    }
+    .dashboard-grid,
+    .manager-layout,
+    .audit-result-grid,
+    .sandbox-grid {
+        grid-template-columns: 1fr;
+    }
+}

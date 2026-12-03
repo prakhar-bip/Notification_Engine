@@ -3,6 +3,8 @@ package com.notificationengine.model.entity;
 import com.notificationengine.model.enums.NotificationChannel;
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
@@ -19,13 +21,15 @@ public class NotificationTemplate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "template_code", nullable = false, unique = true)
+    @Column(name = "template_code", nullable = false, unique = true, length = 100)
     private String templateCode;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(nullable = false, length = 20)
     private NotificationChannel channel;
 
+    @Column(length = 500)
     private String subject;
 
     @Column(name = "body_template", nullable = false, columnDefinition = "TEXT")

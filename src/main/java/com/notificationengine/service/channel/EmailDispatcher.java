@@ -1,43 +1,23 @@
 package com.notificationengine.service.channel;
 
-import com.notificationengine.exception.DispatchFailedException;
-import com.notificationengine.model.dto.NotificationEvent;
 import com.notificationengine.model.enums.NotificationChannel;
-import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Timer;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.Random;
-import java.util.concurrent.TimeUnit;
-
 /**
  * Email channel dispatcher.
- * In production, this would integrate with SES/SendGrid/Mailgun.
- * Currently simulates real-world latency and occasional failures.
+ * In production, integrates with SES/SendGrid/Mailgun.
  */
 @Component
-@Slf4j
-public class EmailDispatcher implements ChannelDispatcher {
-
-    private final boolean enabled;
-    private final Counter successCounter;
-    private final Counter failureCounter;
-    private final Timer dispatchTimer;
-    private final Random random = new Random();
+public class EmailDispatcher extends AbstractSimulatedDispatcher {
 
     public EmailDispatcher(
-            @Value("${notification.channels.email.enabled}") boolean enabled,
+            @Value("${notification.channels.email.enabled:true}") boolean enabled,
+            @Value("${notification.simulation.random-failure-enabled:true}") boolean randomFailureEnabled,
+            @Value("${notification.simulation.email-failure-percent:5}") int failurePercent,
             MeterRegistry meterRegistry) {
-        this.enabled = enabled;
-        this.successCounter = Counter.builder("notification.dispatch.success")
-                .tag("channel", "EMAIL").register(meterRegistry);
-        this.failureCounter = Counter.builder("notification.dispatch.failure")
-                .tag("channel", "EMAIL").register(meterRegistry);
-        this.dispatchTimer = Timer.builder("notification.dispatch.duration")
-                .tag("channel", "EMAIL").register(meterRegistry);
+        super(NotificationChannel.EMAIL, enabled, randomFailureEnabled, failurePercent, 50, 150, meterRegistry);
     }
 
     @Override
@@ -46,39 +26,7 @@ public class EmailDispatcher implements ChannelDispatcher {
     }
 
     @Override
-    public void dispatch(NotificationEvent event) {
-        long start = System.nanoTime();
-
-        try {
-            log.info("[EMAIL] Sending to: {} | Subject: {} | NotificationId: {}",
-                    event.getRecipient(), event.getSubject(), event.getNotificationId());
-
-            // Simulate SMTP latency (50-200ms)
-            Thread.sleep(50 + random.nextInt(150));
-
-            // Simulate 5% failure rate for realism
-            if (random.nextInt(100) < 5) {
-                throw new RuntimeException("SMTP connection timeout");
-            }
-
-            log.info("[EMAIL] Successfully sent to: {} | NotificationId: {}",
-                    event.getRecipient(), event.getNotificationId());
-            successCounter.increment();
-
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            failureCounter.increment();
-            throw new DispatchFailedException("Email dispatch interrupted", e, true);
-        } catch (RuntimeException e) {
-            failureCounter.increment();
-            throw new DispatchFailedException("Email dispatch failed: " + e.getMessage(), e, true);
-        } finally {
-            dispatchTimer.record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
-        }
-    }
-
-    @Override
-    public boolean isEnabled() {
-        return enabled;
+    protected String simulatedFailureMessage() {
+        return "SMTP connection timeout";
     }
 }
